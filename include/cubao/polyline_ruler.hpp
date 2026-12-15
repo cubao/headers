@@ -12,7 +12,12 @@
 #endif
 
 #include <Eigen/Core>
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <optional>
+#include <stdexcept>
+#include <tuple>
 #include <queue>
 
 #include "crs_transform.hpp"
@@ -262,11 +267,11 @@ struct PolylineRuler
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
     PolylineRuler(const Eigen::Ref<const RowVectors> &polyline,
                   bool is_wgs84 = false)
-        : polyline_(polyline),                        //
-          N_(polyline.rows()),                        //
-          is_wgs84_(is_wgs84),                        //
-          k_(is_wgs84 ? cheap_ruler_k(polyline(0, 1)) //
-                      : Eigen::Vector3d::Ones())
+        : polyline_(polyline), //
+          N_(polyline.rows()), //
+          is_wgs84_(is_wgs84), //
+          k_(is_wgs84 && N_ > 0 ? cheap_ruler_k(polyline(0, 1))
+                                : Eigen::Vector3d::Ones())
     {
     }
     PolylineRuler(const std::vector<std::array<double, 3>> &polyline,
@@ -645,6 +650,83 @@ struct PolylineRuler
         return LineSegment(a, b).distance(p);
     }
 
+    using Projection = std::tuple<Eigen::Vector3d, double, int, double>;
+
+    // (projected point, 3D distance, segment index, t). Bounds are inclusive.
+    Projection nearest(const Eigen::Vector3d &point,
+                       std::optional<int> seg_min = {},
+                       std::optional<int> seg_max = {}) const
+    {
+        return *nearest_impl(point, seg_min, seg_max, nullptr, 0.0);
+    }
+
+    // Direction is expressed in metric XYZ (east/north/up for WGS84).
+    // Zero-length segments have no direction and are skipped by this overload.
+    std::optional<Projection>
+    nearest_under_dir(const Eigen::Vector3d &point, const Eigen::Vector3d &dir,
+                      double max_angle_offset, std::optional<int> seg_min = {},
+                      std::optional<int> seg_max = {}) const
+    {
+        auto [unit_dir, min_dot] = direction_filter(dir, max_angle_offset);
+        return nearest_impl(point, seg_min, seg_max, &unit_dir, min_dot);
+    }
+
+  private:
+    friend struct FastCrossing;
+
+    static std::pair<Eigen::Vector3d, double>
+    direction_filter(const Eigen::Vector3d &dir, double max_angle_offset)
+    {
+        double norm = dir.stableNorm();
+        if (!std::isfinite(norm) || norm == 0.0 ||
+            !(max_angle_offset >= 0.0 && max_angle_offset <= 180.0)) {
+            throw std::invalid_argument(
+                "expected a finite nonzero direction and an angle in [0, 180]");
+        }
+        constexpr double deg_to_rad = 3.14159265358979323846 / 180.0;
+        return {dir / norm, std::cos(max_angle_offset * deg_to_rad) -
+                                4 * std::numeric_limits<double>::epsilon()};
+    }
+
+    std::optional<Projection> nearest_impl(const Eigen::Vector3d &point,
+                                           std::optional<int> seg_min,
+                                           std::optional<int> seg_max,
+                                           const Eigen::Vector3d *unit_dir,
+                                           double min_dot) const
+    {
+        int first = seg_min.value_or(0), last = seg_max.value_or(N_ - 2);
+        if (first < 0 || last >= N_ - 1 || first > last) {
+            throw std::invalid_argument("invalid inclusive segment range");
+        }
+        int best = -1;
+        double best_t = 0.0, best_d2 = std::numeric_limits<double>::infinity();
+        for (int i = first; i <= last; ++i) {
+            Eigen::Vector3d ab = polyline_.row(i + 1) - polyline_.row(i);
+            Eigen::Vector3d ap = point - polyline_.row(i).transpose();
+            ab.array() *= k_.array();
+            ap.array() *= k_.array();
+            double len2 = ab.squaredNorm();
+            if (unit_dir && (len2 == 0.0 ||
+                             ab.dot(*unit_dir) / std::sqrt(len2) < min_dot)) {
+                continue;
+            }
+            double t =
+                len2 > 0.0 ? std::clamp(ap.dot(ab) / len2, 0.0, 1.0) : 0.0;
+            double d2 = (ap - t * ab).squaredNorm();
+            if (best == -1 || d2 < best_d2) {
+                best = i;
+                best_t = t;
+                best_d2 = d2;
+            }
+        }
+        if (best == -1) {
+            return std::nullopt;
+        }
+        return Projection{best_t == 1.0 ? at(best + 1) : at(best, best_t),
+                          std::sqrt(best_d2), best, best_t};
+    }
+
+  public:
     static std::tuple<Eigen::Vector3d, int, double>
     pointOnLine(const Eigen::Ref<const RowVectors> &line,
                 const Eigen::Vector3d &p, bool is_wgs84 = false)
