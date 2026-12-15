@@ -226,6 +226,16 @@ CUBAO_INLINE void bind_polyline_ruler(py::module &m)
                 &PolylineRuler::pointToSegmentDistance),
             "P"_a, "A"_a, "B"_a, py::kw_only(), "is_wgs84"_a = false,
             "Calculate the distance from a point to a line segment.")
+        .def("nearest", &PolylineRuler::nearest, "point"_a,
+             "seg_min"_a = py::none(), "seg_max"_a = py::none(),
+             "Return (point, 3D distance, segment index, t) over the inclusive "
+             "segment range. WGS84 distances are in meters.")
+        .def("nearest_under_dir", &PolylineRuler::nearest_under_dir, "point"_a,
+             "dir"_a, "max_angle_offset"_a, "seg_min"_a = py::none(),
+             "seg_max"_a = py::none(),
+             "Like nearest, but only consider segments within the given angle "
+             "in degrees of dir (east/north/up for WGS84). Return None if no "
+             "segment passes the direction filter.")
         .def_static("_pointOnLine",
                     py::overload_cast<const Eigen::Ref<const RowVectors> &,
                                       const Eigen::Vector3d &, bool>(

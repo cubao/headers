@@ -14,7 +14,7 @@ force_clean:
 package:
 	mkdir -p cubao_headers
 	cp -rf include cubao_headers
-	python3 build.py > setup.py
+	python3 generate_setup.py > setup.py
 	python3 setup.py sdist
 
 upload:

@@ -26,8 +26,14 @@ jobs:
       with:
         submodules: true
 
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.13"
+
     - name: Build SDist
-      run: pipx run build --sdist
+      run: |
+        python3 -m pip install setuptools
+        make package
 
     - name: Check metadata
       run: pipx run twine check dist/*
