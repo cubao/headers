@@ -3,15 +3,20 @@ import glob
 from pathlib import Path
 
 head = '''#!/usr/bin/env python3
+from pathlib import Path
+
 from setuptools import setup, find_packages
 
 name = "cubao_headers"
-version = "0.1.2"
+version = "0.1.3"
 
 pattern = ["*"]
 
 setup(
     name=name,
+    description="C++ headers used by cubao projects",
+    long_description=Path("README.md").read_text(encoding="utf-8"),
+    long_description_content_type="text/markdown",
     version=version,'''
 print(head)
 
