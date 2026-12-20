@@ -30,6 +30,9 @@ jobs:
       with:
         python-version: "3.13"
 
+    - name: Test packed R-tree headers
+      run: make test
+
     - name: Build SDist
       run: |
         python3 -m pip install setuptools
